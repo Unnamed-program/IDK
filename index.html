@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>3D Flight Tracker</title>
+
+  <!-- Cesium -->
+  <script src="https://cesium.com/downloads/cesiumjs/releases/1.111/Build/Cesium/Cesium.js"></script>
+  <link href="https://cesium.com/downloads/cesiumjs/releases/1.111/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+
+  <style>
+    body { margin: 0; overflow: hidden; font-family: Arial; }
+    #cesiumContainer { width: 100%; height: 100vh; }
+
+    #legend {
+      position: absolute;
+      bottom: 0;
+      width: 100%;
+      background: rgba(0,0,0,0.7);
+      color: white;
+      padding: 10px;
+      display: flex;
+      justify-content: center;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+
+    .item { display: flex; align-items: center; gap: 6px; }
+    .box { width: 14px; height: 14px; }
+  </style>
+</head>
+<body>
+
+<div id="cesiumContainer"></div>
+<div id="legend"></div>
+
+<script>
+const viewer = new Cesium.Viewer('cesiumContainer', {
+  terrainProvider: Cesium.createWorldTerrain()
+});
+
+const airlineColors = {
+  DAL: { name: "Delta", color: Cesium.Color.RED },
+  UAL: { name: "United", color: Cesium.Color.BLUE },
+  AAL: { name: "American", color: Cesium.Color.SILVER },
+  SWA: { name: "Southwest", color: Cesium.Color.ORANGE },
+  JBU: { name: "JetBlue", color: Cesium.Color.CYAN },
+  ASA: { name: "Alaska", color: Cesium.Color.GREEN },
+  DEFAULT: { name: "Other", color: Cesium.Color.WHITE }
+};
+
+let planes = {};
+
+function getAirline(cs) {
+  if (!cs) return airlineColors.DEFAULT;
+  return airlineColors[cs.trim().substring(0,3)] || airlineColors.DEFAULT;
+}
+
+function addPlane(id, lat, lon, alt, heading, callsign) {
+  const airline = getAirline(callsign);
+
+  const position = Cesium.Cartesian3.fromDegrees(lon, lat, alt || 10000);
+
+  const orientation = Cesium.Transforms.headingPitchRollQuaternion(
+    position,
+    new Cesium.HeadingPitchRoll(
+      Cesium.Math.toRadians(heading || 0), 0, 0
+    )
+  );
+
+  if (!planes[id]) {
+    planes[id] = viewer.entities.add({
+      position,
+      orientation,
+      model: {
+        uri: "https://cdn.jsdelivr.net/gh/KhronosGroup/glTF-Sample-Models/2.0/CesiumAir/glTF-Binary/CesiumAir.glb",
+        minimumPixelSize: 32,
+        maximumScale: 200,
+        color: airline.color,
+        colorBlendMode: Cesium.ColorBlendMode.MIX,
+        colorBlendAmount: 0.7
+      },
+      description: `${callsign || "Unknown"} (${airline.name})`
+    });
+  } else {
+    planes[id].position = position;
+    planes[id].orientation = orientation;
+    planes[id].model.color = airline.color;
+  }
+}
+
+async function loadRealData() {
+  const res = await fetch('https://opensky-network.org/api/states/all');
+  const data = await res.json();
+
+  data.states.forEach(p => {
+    if (!p[5] || !p[6]) return;
+    addPlane(p[0], p[6], p[5], p[7], p[10], p[1]);
+  });
+}
+
+// Fallback demo
+function loadFakeData() {
+  console.log("Demo mode (API unavailable)");
+
+  const demoPlanes = [
+    ["DAL123", 34, -118, 10000, 90],
+    ["UAL456", 40, -74, 11000, 180],
+    ["AAL789", 51, -0.1, 12000, 270],
+    ["SWA321", 29, -95, 9000, 45],
+    ["JBU654", 25, -80, 9500, 135]
+  ];
+
+  demoPlanes.forEach((p, i) => {
+    addPlane("demo"+i, p[1], p[2], p[3], p[4], p[0]);
+  });
+}
+
+async function init() {
+  try {
+    await loadRealData();
+    setInterval(loadRealData, 15000);
+  } catch (e) {
+    loadFakeData();
+  }
+}
+
+function buildLegend() {
+  const legend = document.getElementById("legend");
+
+  Object.values(airlineColors).forEach(a => {
+    const item = document.createElement("div");
+    item.className = "item";
+
+    const box = document.createElement("div");
+    box.className = "box";
+    box.style.background = a.color.toCssColorString();
+
+    const label = document.createElement("span");
+    label.textContent = a.name;
+
+    item.appendChild(box);
+    item.appendChild(label);
+    legend.appendChild(item);
+  });
+}
+
+init();
+buildLegend();
+</script>
+
+</body>
+</html>
